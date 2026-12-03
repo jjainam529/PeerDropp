@@ -1,5 +1,3 @@
-/* PeerDropp shared footer + "How it works & privacy" dialog.
-   Shown on every page. */
 (function () {
 
   var css = document.createElement("style");

@@ -4,7 +4,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<!-- Primary SEO Tags -->
 <title>Receive Files - PeerDropp</title>
 <meta name="description" content="Receive a file on PeerDropp: enter the 4-digit code from the sender to download it directly, peer to peer.">
 <meta name="keywords" content="PeerDropp, file sharing, instant file transfer, peer to peer">
@@ -40,7 +39,6 @@
         const progressBar = document.getElementById('progress-bar');
         const speedText = document.getElementById('speed-text');
 
-        // ---------- Helpers ----------
         function formatSize(b) {
             if (b < 1024) return b + ' B';
             if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
@@ -49,8 +47,6 @@
         }
         let startTime = 0;
 
-        // ---------- Brute-force protection (client-side) ----------
-        // 5 wrong codes in 60 seconds locks the form for 60 seconds.
         const MAX_FAILS = 5, WINDOW_MS = 60000, LOCK_MS = 60000;
         let failTimes = [];
         let lockedUntil = 0;
@@ -70,7 +66,6 @@
             saveRl();
         }
 
-        // ---------- Autofill from a shared link: recieve.html?code=1234 ----------
         (function () {
             const c = new URLSearchParams(location.search).get('code');
             if (c && /^\d{4}$/.test(c)) {
@@ -93,19 +88,6 @@
         let receivedBytes = 0;
         let finished = false;
 
-// ---------- Network setup ----------
-        // STUN helps two devices find each other. TURN is a RELAY that carries the file
-        // when a direct link is blocked (mobile data, college/office Wi-Fi). Without a
-        // working TURN server, transfers between such networks fail.
-        //
-        // >>> PASTE YOUR OWN TURN SERVERS HERE <<<
-        // Create a free TURN app at https://www.metered.ca (Dashboard -> TURN Server)
-        // and copy the iceServers list it shows you, e.g.
-        // const MY_ICE_SERVERS = [
-        //   { urls: "turn:standard.relay.metered.ca:80", username: "xxxx", credential: "yyyy" },
-        //   { urls: "turn:standard.relay.metered.ca:443", username: "xxxx", credential: "yyyy" },
-        //   { urls: "turns:standard.relay.metered.ca:443?transport=tcp", username: "xxxx", credential: "yyyy" }
-        // ];
         const MY_ICE_SERVERS = [];
 
         const STUN_SERVERS = [
@@ -114,7 +96,6 @@
             { urls: "stun:global.stun.twilio.com:3478" }
         ];
 
-        // Free public fallback. Shared by many people and often unreliable or disabled.
         const FALLBACK_TURN = [{
             urls: [
                 "turn:openrelay.metered.ca:80",
@@ -131,7 +112,6 @@
         const PEER_OPTIONS = { config: { iceServers: ICE_SERVERS, iceCandidatePoolSize: 4 } };
         const CONNECT_TIMEOUT_MS = 20000;
 
-        // Does at least one TURN relay actually answer? (true / false)
         let relayWorks = null;
         function checkRelay() {
             return new Promise(resolve => {
@@ -159,7 +139,7 @@
         
         checkRelay().then(ok => {
             relayWorks = ok;
-            if (!ok) console.warn('No TURN relay is reachable. Add your own servers to MY_ICE_SERVERS.');
+            if (!ok) console.warn('No TURN relay is reachable.');
         });
 
         let activePeer = null;
@@ -229,8 +209,6 @@
                         fileHeader = data;
                     } else if (data && data.kind === 'done') {
                         finished = true;
-                        // Messages can arrive slightly out of order, so 'done' also
-                        // carries the file info, and we wait until every byte is here.
                         if (!fileHeader) {
                             fileHeader = { name: data.name, type: data.type, size: data.size };
                         }

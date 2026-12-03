@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<!-- Primary SEO Tags -->
 <title>Send Files - PeerDropp</title>
 <meta name="description" content="Send files with PeerDropp: pick a file, get a 4-digit code and share it with up to 10 people. Fast, direct peer-to-peer transfer.">
 <meta name="keywords" content="PeerDropp, file sharing, instant file transfer, peer to peer">
@@ -94,7 +93,6 @@ select:focus {
     border-color: #1565c0;
 }
 
-/* Custom upload box */
 .upload-box {
     padding: 28px 18px;
     margin-bottom: 18px;
@@ -283,7 +281,6 @@ progress {
     }
 }
 
-/* Extra phone-friendly sizing */
 html {
     -webkit-text-size-adjust: 100%;
 }
@@ -358,7 +355,6 @@ select,
 }
 
 
-/* ---- share tools: copy buttons + QR ---- */
 .share-actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin:6px 0 14px; }
 .share-actions button {
     background:#fff; color:#1565c0; border:1px solid #7ec8e3; border-radius:10px;
@@ -388,7 +384,6 @@ body.drag-active::after {
 
     <div class="card">
 
-        <!-- Format dropdown ABOVE upload box -->
         <label class="field-label" for="output-format">
             Convert file to
         </label>
@@ -403,7 +398,6 @@ body.drag-active::after {
             <option value="jpg">JPG image (.jpg)</option>
         </select>
 
-        <!-- Custom upload box -->
         <label class="field-label" for="file-input">
             Choose your file
         </label>
@@ -461,9 +455,8 @@ function usesServer(kind, format) {
         ((["docx", "office"].includes(kind) && format === "pdf") || (kind === "pdf" && format === "docx"));
 }
 
-let serverFallback = false;   // true if the converter server failed and a basic in-browser conversion was used
+let serverFallback = false;
 
-// Free host
 if (CONVERTER_URL) {
     fetch(CONVERTER_URL + "/health").catch(() => {});
 }
@@ -512,7 +505,6 @@ const STUN_SERVERS = [
     { urls: "stun:global.stun.twilio.com:3478" }
 ];
 
-// Free public fallback. 
 const FALLBACK_TURN = [{
     urls: [
         "turn:openrelay.metered.ca:80",
@@ -555,9 +547,9 @@ function checkRelay() {
     });
 }
 
-const CODE_LIFETIME_MS = 4 * 60 * 1000;   // code works for 4 minutes
-const MAX_RECEIVERS = 10;                  // receivers allowed per code
-const MAX_FILE_BYTES = 500 * 1024 * 1024; // 500 MB cap
+const CODE_LIFETIME_MS = 4 * 60 * 1000;
+const MAX_RECEIVERS = 10;
+const MAX_FILE_BYTES = 500 * 1024 * 1024;
 
 function formatSize(b) {
     if (b < 1024) return b + " B";
@@ -568,9 +560,9 @@ function formatSize(b) {
 
 const CHUNK_SIZE = 64 * 1024;
 
-let pendingFile = null;   // the file the user picked (never overwritten)
-let preparedFile = null;  // the converted file that actually gets sent
-let pdfPageCount = null;  // page count if the picked file is a PDF
+let pendingFile = null;
+let preparedFile = null;
+let pdfPageCount = null;
 let checkToken = 0;
 let peer = null;
 let busy = false;
@@ -665,7 +657,7 @@ async function selectFile(file, label) {
                 data: await file.arrayBuffer()
             }).promise;
             if (pendingFile === file) pdfPageCount = pdf.numPages;
-        } catch (e) { /* unreadable PDF is reported on convert */ }
+        } catch (e) { }
     }
 
     refreshStatus();
@@ -693,7 +685,6 @@ uploadBox.addEventListener("drop", event => {
     selectFiles(event.dataTransfer.files);
 });
 
-// Full-window drag and drop
 let dragDepth = 0;
 const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
 window.addEventListener("dragenter", e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add("drag-active"); } });
@@ -713,10 +704,8 @@ outputFormat.addEventListener("change", () => {
     refreshStatus();
 });
 
-// ---------- What can be converted to what ----------
 const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"];
 const TEXT_EXT = ["txt", "csv", "md", "json", "xml", "html", "htm"];
-// Office files that only the converter server can handle (Word 97, OpenDocument, RTF, PowerPoint, Excel)
 const OFFICE_EXT = ["doc", "odt", "rtf", "ppt", "pptx", "odp", "xls", "xlsx", "ods"];
 const FORMAT_LABEL = {
     pdf: "PDF", docx: "Word", pptx: "PowerPoint",
@@ -1002,9 +991,6 @@ function applyTableGrids(root, grids) {
     });
 }
 
-// Resumes often line things up with runs of spaces ("Role      Company      Date").
-// HTML collapses those, so turn each run into a flexible gap that pushes the
-// pieces apart (left / middle / right), like in Word.
 function spreadSpaceGaps(root) {
     root.querySelectorAll("p").forEach(p => {
         const text = p.textContent.replace(/\u00a0/g, " ");
@@ -1024,7 +1010,6 @@ function spreadSpaceGaps(root) {
         const real = pieces.filter(([s, e]) => trimmed.slice(s, e).trim());
         if (real.length < 2) return;
 
-        // Map character offsets to DOM positions.
         const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
         const nodes = [];
         let pos = 0, n;
@@ -1126,15 +1111,12 @@ async function convertFile(file, format) {
 
     const kind = kindOf(file);
 
-    // Accurate path first; if the server is down, fall back to in-browser conversion.
     serverFallback = false;
     if (usesServer(kind, format)) {
         try {
             return await convertOnServer(file, format);
         } catch (e) {
             console.error("Server conversion failed:", e);
-            // PDF -> DOCX must not silently fall back to text-only conversion:
-            // that creates a misleading Word file and loses the original layout.
             if (kind === "pdf" && format === "docx") {
                 throw new Error("High-quality PDF-to-Word conversion failed on the converter server: " +
                     (e && e.message ? e.message : "unknown server error") +
@@ -1278,13 +1260,12 @@ async function convertFile(file, format) {
 checkRelay().then(ok => {
     relayWorks = ok;
     if (!ok) {
-        console.warn("No TURN relay is reachable. Add your own servers to MY_ICE_SERVERS.");
+        console.warn("No TURN relay is reachable.");
         if (peer) relayNote.style.display = "block";
     }
 });
 
 function randomCode() {
-    // Cryptographically random 4-digit code (1000-9999)
     const a = new Uint32Array(1);
     crypto.getRandomValues(a);
     return String(1000 + (a[0] % 9000));
@@ -1375,7 +1356,6 @@ stopBtn.addEventListener("click", expireCode);
 document.getElementById("copy-code-btn").addEventListener("click", e => copyText(codeText.textContent, e.currentTarget, "Copied!"));
 document.getElementById("copy-link-btn").addEventListener("click", e => copyText(shareLink(codeText.textContent), e.currentTarget, "Link copied!"));
 
-// ---------- one row per receiver ----------
 function addReceiverRow(number) {
     const row = document.createElement("div");
     row.className = "receiver-row";
