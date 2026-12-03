@@ -4,7 +4,7 @@
 
 # PeerDropp
 
-**Share files instantly with a 4-digit code. Straight from device to device, nothing stored on a server.**
+**Share files along conversion instantly with a 4-digit code , Straight from device to device.**
 
 [Live site: peerdropp.site](https://peerdropp.site)
 
