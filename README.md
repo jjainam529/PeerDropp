@@ -1,6 +1,6 @@
-# PeerDrop
+# PeerDropp
 
-PeerDrop is a browser-based, peer-to-peer file sharing tool. The sender picks a file, optionally converts it to another format, and gets a 4-digit code. Up to 10 receivers can enter the code and download the file directly from the sender's browser. The file is never stored on a server, and the code expires after 4 minutes.
+PeerDropp is a browser-based, peer-to-peer file sharing tool. The sender picks a file, optionally converts it to another format, and gets a 4-digit code. Up to 10 receivers can enter the code and download the file directly from the sender's browser. The file is never stored on a server, and the code expires after 4 minutes.
 
 An optional converter service handles conversions that need a real layout engine, such as Word and PowerPoint to PDF and PDF to Word.
 
@@ -16,6 +16,9 @@ An optional converter service handles conversions that need a real layout engine
   - Images to PDF, PNG, JPG
   - Text files (TXT, CSV, MD, JSON, XML, HTML) to PDF, DOCX, PPTX, TXT
   - Office files (DOC, ODT, RTF, PPT, PPTX, ODP, XLS, XLSX, ODS) to PDF (server only)
+- Copy-code and copy-link buttons, plus a QR code that opens `recieve.html?code=1234` with the code filled in
+- Full-window drag-and-drop; several files are bundled into one .zip (500 MB limit, shown up front)
+- Live percentage and MB/s on sender and receiver, with clear error messages
 - Works on phones and desktops
 
 ## Project structure
@@ -40,6 +43,14 @@ Dockerfile Container image for the converter
 Because the transfer is peer-to-peer, both people need to have their browser tab open until the transfer finishes.
 
 
+
+## Security and trust (HTTPS checklist)
+
+- `_headers` (Cloudflare Pages / Netlify) and `vercel.json` (Vercel) set HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`. Use the file that matches your host.
+- HTTPS and the HTTP-to-HTTPS redirect are enabled in your host or Cloudflare dashboard (Always Use HTTPS), not in code. Turn on HSTS only after HTTPS works.
+- `footer.js` adds the privacy/architecture dialog and footer to every page.
+- Codes are generated with `crypto.getRandomValues`, expire after 4 minutes, and the receiver page locks for 60 seconds after 5 wrong codes. This lock runs in the browser, so it slows casual guessing only. A real per-IP limit needs your own signalling server (see PeerJS server).
+- After going live, check the domain on VirusTotal and Google Safe Browsing and request a review from any vendor that still flags it.
 
 ## Converter server
 

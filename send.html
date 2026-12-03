@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 <!-- Primary SEO Tags -->
-<title>Send Files - Peer Dropp</title>
-<meta name="description" content="Send files with Peer Dropp: pick a file, get a 4-digit code and share it with up to 10 people. Fast, direct peer-to-peer transfer.">
-<meta name="keywords" content="Peer Dropp, file sharing, instant file transfer, peer to peer">
+<title>Send Files - PeerDropp</title>
+<meta name="description" content="Send files with PeerDropp: pick a file, get a 4-digit code and share it with up to 10 people. Fast, direct peer-to-peer transfer.">
+<meta name="keywords" content="PeerDropp, file sharing, instant file transfer, peer to peer">
 <meta name="robots" content="index, follow">
 
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
@@ -355,13 +357,31 @@ select,
     }
 }
 
+
+/* ---- share tools: copy buttons + QR ---- */
+.share-actions { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin:6px 0 14px; }
+.share-actions button {
+    background:#fff; color:#1565c0; border:1px solid #7ec8e3; border-radius:10px;
+    padding:9px 14px; font-size:14px; font-weight:600; cursor:pointer;
+}
+.share-actions button:hover { background:#d6eef9; }
+#qr-box { display:flex; justify-content:center; margin:6px 0 12px; }
+#qr-box canvas, #qr-box img { background:#fff; padding:8px; border-radius:10px; border:1px solid #d6eef9; }
+.qr-hint { font-size:12px; color:#456; margin:0 0 8px; }
+.speed { font-size:12px; color:#456; margin-top:4px; }
+.limit-note { font-size:12px; color:#456; margin:6px 0 0; }
+body.drag-active::after {
+    content:"Drop your file(s) anywhere to select"; position:fixed; inset:0; z-index:50;
+    display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:700;
+    color:#1565c0; background:rgba(214,238,249,.92); border:4px dashed #1565c0; pointer-events:none;
+}
 </style>
 </head>
 
 <body>
 <div class="container">
 
-    <img src="logo1.png" class="logo" alt="PeerDrop logo">
+    <img src="logo1.png" class="logo" alt="PeerDropp logo">
     <hr>
 
     <h3>Share files your way</h3>
@@ -391,16 +411,17 @@ select,
         <div class="upload-box" id="upload-box">
             <div class="upload-icon">↑</div>
             <p id="upload-title">Drop your file here</p>
-            <p class="upload-subtitle">or click below to browse</p>
+            <p class="upload-subtitle">or click below to browse (several files are bundled into one .zip)</p>
 
             <label for="file-input" class="browse-btn">
                 Browse files
             </label>
 
-            <input type="file" id="file-input">
+            <input type="file" id="file-input" multiple>
         </div>
 
         <div id="file-info">No file selected.</div>
+        <div class="limit-note">Maximum size: 500 MB per transfer (both browsers hold the file in memory).</div>
         <div id="conversion-info"></div>
 
         <button class="primary" id="send-btn" disabled>
@@ -412,6 +433,12 @@ select,
         <div id="code-box">
             <p>Give this code to your receivers (up to 10, valid for 4 minutes):</p>
             <div class="code" id="code-text"></div>
+            <div class="share-actions" id="share-actions">
+                <button type="button" id="copy-code-btn">Copy code</button>
+                <button type="button" id="copy-link-btn">Copy link</button>
+            </div>
+            <div id="qr-box"></div>
+            <p class="qr-hint" id="qr-hint">Scan with a phone camera to open the receive page with the code filled in.</p>
             <div id="timer-text"></div>
             <div id="relay-note" style="display:none;color:#b45309;font-size:13px;margin:-6px 0 10px;">Note: the relay server is not responding, so transfers may fail between some networks (for example phone data to Wi-Fi).</div>
             <p id="status-text">Waiting for receivers to connect...</p>
@@ -434,7 +461,7 @@ function usesServer(kind, format) {
         ((["docx", "office"].includes(kind) && format === "pdf") || (kind === "pdf" && format === "docx"));
 }
 
-let serverFallback = false;   /
+let serverFallback = false;   // true if the converter server failed and a basic in-browser conversion was used
 
 // Free host
 if (CONVERTER_URL) {
@@ -530,6 +557,14 @@ function checkRelay() {
 
 const CODE_LIFETIME_MS = 4 * 60 * 1000;   // code works for 4 minutes
 const MAX_RECEIVERS = 10;                  // receivers allowed per code
+const MAX_FILE_BYTES = 500 * 1024 * 1024; // 500 MB cap
+
+function formatSize(b) {
+    if (b < 1024) return b + " B";
+    if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB";
+    return (b / 1073741824).toFixed(2) + " GB";
+}
 
 const CHUNK_SIZE = 64 * 1024;
 
@@ -580,8 +615,39 @@ function resetShare() {
     codeBox.style.display = "none";
 }
 
-async function selectFile(file) {
+async function selectFiles(list) {
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    if (files.length === 1) return selectFile(files[0]);
+
+    const total = files.reduce((n, f) => n + f.size, 0);
+    if (total > MAX_FILE_BYTES) {
+        setMessage("Those files total " + formatSize(total) + ". The limit is " + formatSize(MAX_FILE_BYTES) + ".", "err");
+        return;
+    }
+    setMessage("Bundling " + files.length + " files into a .zip...");
+    try {
+        const zip = new JSZip();
+        const used = {};
+        files.forEach(f => {
+            let name = f.name;
+            if (used[name]) { const i = name.lastIndexOf("."); name = (i > 0 ? name.slice(0, i) : name) + " (" + used[name] + ")" + (i > 0 ? name.slice(i) : ""); }
+            used[f.name] = (used[f.name] || 0) + 1;
+            zip.file(name, f);
+        });
+        const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+        await selectFile(makeFile(blob, "PeerDropp-files.zip", "application/zip"), files.length + " files");
+    } catch (e) {
+        setMessage("Could not bundle the files: " + e.message, "err");
+    }
+}
+
+async function selectFile(file, label) {
     if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+        setMessage(file.name + " is " + formatSize(file.size) + ". The limit is " + formatSize(MAX_FILE_BYTES) + ".", "err");
+        return;
+    }
 
     pendingFile = file;
     pdfPageCount = null;
@@ -590,7 +656,7 @@ async function selectFile(file) {
 
     uploadTitle.textContent = file.name;
     fileInfo.textContent =
-        file.name + " (" + Math.round(file.size / 1024) + " KB)";
+        (label ? label + " bundled as " : "") + file.name + " (" + formatSize(file.size) + ")";
     setMessage("");
 
     if (kindOf(file) === "pdf") {
@@ -607,7 +673,7 @@ async function selectFile(file) {
 
 fileInput.addEventListener("change", () => {
     if (fileInput.files.length) {
-        selectFile(fileInput.files[0]);
+        selectFiles(fileInput.files);
     }
 });
 
@@ -624,8 +690,21 @@ uploadBox.addEventListener("drop", event => {
     event.preventDefault();
     uploadBox.classList.remove("drag-over");
 
-    const file = event.dataTransfer.files[0];
-    if (file) selectFile(file);
+    selectFiles(event.dataTransfer.files);
+});
+
+// Full-window drag and drop
+let dragDepth = 0;
+const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+window.addEventListener("dragenter", e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add("drag-active"); } });
+window.addEventListener("dragleave", e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("drag-active"); } });
+window.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove("drag-active");
+    if (!uploadBox.contains(e.target)) selectFiles(e.dataTransfer.files);
 });
 
 outputFormat.addEventListener("change", () => {
@@ -1205,7 +1284,37 @@ checkRelay().then(ok => {
 });
 
 function randomCode() {
-    return String(Math.floor(1000 + Math.random() * 9000));
+    // Cryptographically random 4-digit code (1000-9999)
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return String(1000 + (a[0] % 9000));
+}
+
+function shareLink(code) {
+    const base = location.href.split(/[?#]/)[0].replace(/[^/]*$/, "");
+    return base + "recieve.html?code=" + code;
+}
+
+function copyText(text, btn, okLabel) {
+    const done = () => { const old = btn.dataset.l || btn.textContent; btn.dataset.l = old; btn.textContent = okLabel; setTimeout(() => btn.textContent = old, 1500); };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+    } else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+    const t = document.createElement("textarea");
+    t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } catch (e) {}
+    t.remove();
+}
+
+function renderQR(code) {
+    const box = document.getElementById("qr-box");
+    box.textContent = "";
+    if (typeof QRCode === "undefined") { document.getElementById("qr-hint").style.display = "none"; return; }
+    document.getElementById("qr-hint").style.display = "";
+    new QRCode(box, { text: shareLink(code), width: 150, height: 150, correctLevel: QRCode.CorrectLevel.M });
 }
 
 function formatTime(ms) {
@@ -1245,6 +1354,9 @@ function expireCode() {
 
     codeText.classList.add("expired");
     stopBtn.style.display = "none";
+    document.getElementById("share-actions").style.display = "none";
+    document.getElementById("qr-box").textContent = "";
+    document.getElementById("qr-hint").style.display = "none";
     timerText.className = "err";
     timerText.textContent = activeTransfers
         ? "Code expired. No new receivers can join; current transfers will finish."
@@ -1260,6 +1372,8 @@ function closeSession() {
 }
 
 stopBtn.addEventListener("click", expireCode);
+document.getElementById("copy-code-btn").addEventListener("click", e => copyText(codeText.textContent, e.currentTarget, "Copied!"));
+document.getElementById("copy-link-btn").addEventListener("click", e => copyText(shareLink(codeText.textContent), e.currentTarget, "Link copied!"));
 
 // ---------- one row per receiver ----------
 function addReceiverRow(number) {
@@ -1268,10 +1382,12 @@ function addReceiverRow(number) {
 
     const label = document.createElement("div");
     const bar = document.createElement("progress");
+    const speed = document.createElement("div");
+    speed.className = "speed";
     bar.max = 100;
     bar.value = 0;
 
-    row.append(label, bar);
+    row.append(label, bar, speed);
     receiverList.appendChild(row);
 
     const api = {
@@ -1279,7 +1395,7 @@ function addReceiverRow(number) {
             label.className = cls;
             label.textContent = "Receiver " + number + ": " + text;
         },
-        progress(value) { bar.value = value; }
+        progress(value, text) { bar.value = value; if (text !== undefined) speed.textContent = text; }
     };
 
     api.status("connecting...");
@@ -1304,6 +1420,8 @@ function startPeer() {
         codeText.textContent = id;
         codeText.classList.remove("expired");
         codeBox.style.display = "block";
+        document.getElementById("share-actions").style.display = "flex";
+        renderQR(id);
         stopBtn.style.display = "inline";
         receiverList.textContent = "";
         receiverCount = 0;
@@ -1394,6 +1512,7 @@ async function sendFile(conn, row, file) {
 
         const dc = conn.dataChannel;
         let offset = 0;
+        const t0 = Date.now();
 
         while (offset < file.size) {
             if (!conn.open) throw new Error("receiver disconnected.");
@@ -1419,7 +1538,10 @@ async function sendFile(conn, row, file) {
 
             conn.send(buffer);
             offset += buffer.byteLength;
-            row.progress(Math.round(offset / file.size * 100));
+            const pct = Math.round(offset / file.size * 100);
+            const secs = Math.max(0.25, (Date.now() - t0) / 1000);
+            row.progress(pct, pct + "% \u2022 " + formatSize(offset) + " of " + formatSize(file.size) +
+                " \u2022 " + (offset / 1048576 / secs).toFixed(2) + " MB/s");
         }
 
         conn.send({
@@ -1430,11 +1552,11 @@ async function sendFile(conn, row, file) {
         });
         await waitForFlush(conn); 
 
-        row.progress(100);
+        row.progress(100, formatSize(file.size) + " sent");
         row.status("sent successfully", "ok");
 
     } catch (error) {
-        row.status("failed: " + error.message, "err");
+        row.status("failed: " + error.message + " (the receiver may have closed their tab)", "err");
     }
 }
 
@@ -1466,7 +1588,7 @@ sendBtn.addEventListener("click", async () => {
         conversionInfo.className = "";
         conversionInfo.textContent =
             "Ready to send: " + preparedFile.name +
-            " (" + Math.round(preparedFile.size / 1024) + " KB)" +
+            " (" + formatSize(preparedFile.size) + ")" +
             (serverFallback ? ". Note: the converter server did not respond, so a basic in-browser conversion was used and the layout may differ." : "");
 
         setMessage("File prepared. Generating sharing code...", "ok");
@@ -1482,5 +1604,6 @@ sendBtn.addEventListener("click", async () => {
     }
 });
 </script>
+<script src="footer.js"></script>
 </body>
 </html>

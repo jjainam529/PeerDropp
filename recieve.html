@@ -5,16 +5,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Primary SEO Tags -->
-<title>Receive Files - Peer Dropp</title>
-<meta name="description" content="Receive a file on Peer Dropp: enter the 4-digit code from the sender to download it directly, peer to peer.">
-<meta name="keywords" content="Peer Dropp, file sharing, instant file transfer, peer to peer">
+<title>Receive Files - PeerDropp</title>
+<meta name="description" content="Receive a file on PeerDropp: enter the 4-digit code from the sender to download it directly, peer to peer.">
+<meta name="keywords" content="PeerDropp, file sharing, instant file transfer, peer to peer">
 <meta name="robots" content="index, follow">
 
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <img src="logo1.png" height="100" alt="PeerDrop logo">
+    <img src="logo1.png" height="100" alt="PeerDropp logo">
     <hr>
 
     <h3>Enter 4 digit code to receive files</h3>
@@ -28,6 +29,7 @@
     <div class="msg" id="fetch-msg"></div>
     <progress id="progress-bar" value="0" max="100"
         style="display:none;"></progress>
+    <div class="msg" id="speed-text"></div>
     <div id="result-box"></div>
 
     <script>
@@ -36,6 +38,46 @@
         const fetchMsg = document.getElementById('fetch-msg');
         const resultBox = document.getElementById('result-box');
         const progressBar = document.getElementById('progress-bar');
+        const speedText = document.getElementById('speed-text');
+
+        // ---------- Helpers ----------
+        function formatSize(b) {
+            if (b < 1024) return b + ' B';
+            if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+            if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+            return (b / 1073741824).toFixed(2) + ' GB';
+        }
+        let startTime = 0;
+
+        // ---------- Brute-force protection (client-side) ----------
+        // 5 wrong codes in 60 seconds locks the form for 60 seconds.
+        const MAX_FAILS = 5, WINDOW_MS = 60000, LOCK_MS = 60000;
+        let failTimes = [];
+        let lockedUntil = 0;
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('pd_rl') || '{}');
+            failTimes = (saved.f || []).filter(t => Date.now() - t < WINDOW_MS);
+            lockedUntil = saved.l || 0;
+        } catch (e) {}
+        function saveRl() {
+            try { sessionStorage.setItem('pd_rl', JSON.stringify({ f: failTimes, l: lockedUntil })); } catch (e) {}
+        }
+        function recordFail() {
+            const now = Date.now();
+            failTimes = failTimes.filter(t => now - t < WINDOW_MS);
+            failTimes.push(now);
+            if (failTimes.length >= MAX_FAILS) { lockedUntil = now + LOCK_MS; failTimes = []; }
+            saveRl();
+        }
+
+        // ---------- Autofill from a shared link: recieve.html?code=1234 ----------
+        (function () {
+            const c = new URLSearchParams(location.search).get('code');
+            if (c && /^\d{4}$/.test(c)) {
+                codeInput.value = c;
+                fetchMsg.textContent = 'Code filled in from the link. Press Connect.';
+            }
+        })();
 
         codeInput.addEventListener('input', () => {
             codeInput.value = codeInput.value
@@ -129,6 +171,8 @@
             resultBox.innerHTML = '';
             progressBar.style.display = 'none';
             progressBar.value = 0;
+            speedText.textContent = '';
+            startTime = 0;
             fileHeader = null;
             receivedChunks = [];
             receivedBytes = 0;
@@ -137,6 +181,13 @@
             if (code.length !== 4) {
                 fetchMsg.className = 'msg err';
                 fetchMsg.textContent = 'Enter all 4 digits.';
+                return;
+            }
+
+            if (Date.now() < lockedUntil) {
+                fetchMsg.className = 'msg err';
+                fetchMsg.textContent = 'Too many wrong codes. Try again in ' +
+                    Math.ceil((lockedUntil - Date.now()) / 1000) + ' seconds.';
                 return;
             }
 
@@ -188,11 +239,14 @@
                         receivedChunks.push(data);
                         receivedBytes += data.byteLength;
 
+                        if (!startTime) startTime = Date.now();
                         if (fileHeader && fileHeader.size > 0) {
-                            progressBar.value = Math.min(
-                                100,
-                                Math.round((receivedBytes / fileHeader.size) * 100)
-                            );
+                            const pct = Math.min(100, Math.round((receivedBytes / fileHeader.size) * 100));
+                            progressBar.value = pct;
+                            const secs = Math.max(0.25, (Date.now() - startTime) / 1000);
+                            speedText.textContent = pct + '% \u2022 ' +
+                                formatSize(receivedBytes) + ' of ' + formatSize(fileHeader.size) +
+                                ' \u2022 ' + (receivedBytes / 1048576 / secs).toFixed(2) + ' MB/s';
                         }
                     }
                 });
@@ -200,7 +254,9 @@
                 conn.on('close', () => {
                     if (!finished) {
                         fetchMsg.className = 'msg err';
-                        fetchMsg.textContent = 'The sender disconnected before the file finished. Try again.';
+                        progressBar.style.display = 'none';
+                        speedText.textContent = '';
+                        fetchMsg.textContent = 'The sender closed their tab or lost connection before the file finished. Ask them to share again.';
                         fetchBtn.disabled = false;
                     }
                 });
@@ -219,6 +275,7 @@
                 if (err.type === 'peer-unavailable') {
                     fetchMsg.textContent =
                         'No sender found with that code. Check the digits. Codes also expire 4 minutes after they are created.';
+                    recordFail();
                 } else {
                     fetchMsg.textContent = 'Connection error: ' + err.type;
                 }
@@ -253,6 +310,7 @@
 
             fetchMsg.className = 'msg ok';
             fetchMsg.textContent = 'File received!';
+            speedText.textContent = '';
             fetchBtn.disabled = false;
 
             const p = document.createElement('p');
@@ -261,7 +319,7 @@
             p.appendChild(name);
             p.appendChild(document.createElement('br'));
             p.appendChild(document.createTextNode(
-                Math.round(fileHeader.size / 1024) + ' KB'
+                formatSize(fileHeader.size)
             ));
 
             const link = document.createElement('a');
@@ -275,5 +333,6 @@
             resultBox.replaceChildren(p, link);
         }
     </script>
+    <script src="footer.js"></script>
 </body>
 </html>
