@@ -1,82 +1,108 @@
+<div align="center">
+
+<img src="logo1.png" alt="PeerDropp logo" width="320">
+
 # PeerDropp
 
-PeerDropp is a browser-based, peer-to-peer file sharing tool. The sender picks a file, optionally converts it to another format, and gets a 4-digit code. Up to 10 receivers can enter the code and download the file directly from the sender's browser. The file is never stored on a server, and the code expires after 4 minutes.
+**Share files instantly with a 4-digit code. Straight from device to device, nothing stored on a server.**
 
-An optional converter service handles conversions that need a real layout engine, such as Word and PowerPoint to PDF and PDF to Word.
+[Live site: peerdropp.site](https://peerdropp.site)
+
+</div>
+
+---
+
+## What is PeerDropp?
+
+PeerDropp is a free, browser-based, peer-to-peer file sharing tool. There is nothing to install and no account to create.
+
+1. The **sender** picks a file (or several) and gets a 4-digit code, a link and a QR code.
+2. The **receiver** types the code, opens the link or scans the QR code.
+3. The file travels **directly between the two browsers**, encrypted, and is never uploaded to or stored on a server.
+
+The code works for **4 minutes** and for up to **10 receivers**. The sender can stop sharing at any time.
 
 ## Features
 
+**Sharing**
 - Direct browser-to-browser transfer with WebRTC (via PeerJS)
-- 4-digit sharing code, valid for 4 minutes and up to 10 receivers
-- Per-receiver progress bars and a "Stop sharing now" button
-- Drag-and-drop or click-to-browse file selection
-- Conversions:
-  - PDF to TXT, DOCX (server), PNG, JPG
-  - Word (.docx) to PDF (in browser or server), TXT, PNG/JPG is not supported
-  - Images to PDF, PNG, JPG
-  - Text files (TXT, CSV, MD, JSON, XML, HTML) to PDF, DOCX, PPTX, TXT
-  - Office files (DOC, ODT, RTF, PPT, PPTX, ODP, XLS, XLSX, ODS) to PDF (server only)
-- Copy-code and copy-link buttons, plus a QR code that opens `recieve.html?code=1234` with the code filled in
-- Full-window drag-and-drop; several files are bundled into one .zip (500 MB limit, shown up front)
-- Live percentage and MB/s on sender and receiver, with clear error messages
-- Works on phones and desktops
+- 4-digit code, copy-code button, copy-link button and a QR code
+- Shared link `recieve.html?code=1234` fills in the code on the receiving device
+- Up to 10 receivers per code, each with their own progress bar
+- "Stop sharing now" button and automatic 4-minute expiry
 
-## Project structure
-index.html Landing page (choose Send or Receive)
-send.html Sender page: pick file, convert, share code
-recieve.html Receiver page: enter code, download file
-style.css Shared styles
-logo1.png, *.png Images used by the pages
-render.yaml Render.com blueprint for the converter service
-converter/
-app.py FastAPI converter service (LibreOffice, pdf2docx, OCR)
-Dockerfile Container image for the converter
+**Files**
+- Full-window drag-and-drop, or click to browse
+- Select several files and they are bundled into one `.zip`
+- File name and size shown before sending; 500 MB limit
+- Live percentage and MB/s on both the sender and receiver screens
+- Clear error messages for wrong codes, expired codes and lost connections
 
+**Built-in file conversion**
+- PDF to TXT, DOCX, PNG, JPG
+- Word (.docx) to PDF or TXT
+- Images to PDF, PNG, JPG
+- Text files (TXT, CSV, MD, JSON, XML, HTML) to PDF, DOCX, PPTX, TXT
+- Office files (DOC, ODT, RTF, PPT, PPTX, ODP, XLS, XLSX, ODS) to PDF through the optional converter server
+
+## Privacy and security
+
+- Files go straight from sender to receiver over an encrypted WebRTC connection (DTLS). PeerDropp does not store or log them.
+- If two devices cannot connect directly, an encrypted relay (TURN) passes along the traffic. It cannot read the file.
+- The signalling server (PeerJS) only sees the 4-digit code and IP addresses, never the file.
+- Codes are generated with `crypto.getRandomValues`, expire after 4 minutes, and the receiver page locks for 60 seconds after 5 wrong codes.
+- Files sent for conversion are deleted by the converter right after it finishes.
+- The site sends HSTS, `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` headers (see `_headers`).
+- No tracking cookies.
 
 ## How it works
 
-1. **Sender** (`send.html`) prepares the file, converting it in the browser or on the converter server if needed.
+```
+Sender browser  <-- WebRTC (encrypted) -->  Receiver browser
+        \                                     /
+         '-- PeerJS signalling (code only) --'
+```
+
+1. `send.html` prepares the file, converting it in the browser or on the converter server if needed.
 2. The sender's browser registers a random 4-digit ID with the PeerJS signalling server.
-3. **Receivers** (`recieve.html`) connect to that ID. WebRTC uses STUN to find a route, and TURN relay servers when a direct link is blocked.
+3. `recieve.html` connects to that ID. STUN finds a direct route, and TURN is the fallback when a network blocks direct links.
 4. The file is streamed over a data channel in 64 KB chunks.
 
-Because the transfer is peer-to-peer, both people need to have their browser tab open until the transfer finishes.
+Both people must keep their tab open until the transfer finishes.
 
+## Project structure
 
+```
+index.html        Landing page (choose Send or Receive)
+send.html         Sender: pick files, convert, share code
+recieve.html      Receiver: enter code, download file
+style.css         Shared styles
+footer.js         Shared footer and privacy dialog
+logo1.png         Logo; send.png / recieve.png are page icons
+_headers          Security headers (Cloudflare Pages / Netlify)
+converter/        Optional conversion server (FastAPI, LibreOffice, pdf2docx, OCR)
+render.yaml       Render.com blueprint for the converter
+```
 
-## Security and trust (HTTPS checklist)
+## Run it yourself
 
-- `_headers` (Cloudflare Pages / Netlify) and `vercel.json` (Vercel) set HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`. Use the file that matches your host.
-- HTTPS and the HTTP-to-HTTPS redirect are enabled in your host or Cloudflare dashboard (Always Use HTTPS), not in code. Turn on HSTS only after HTTPS works.
-- `footer.js` adds the privacy/architecture dialog and footer to every page.
-- Codes are generated with `crypto.getRandomValues`, expire after 4 minutes, and the receiver page locks for 60 seconds after 5 wrong codes. This lock runs in the browser, so it slows casual guessing only. A real per-IP limit needs your own signalling server (see PeerJS server).
-- After going live, check the domain on VirusTotal and Google Safe Browsing and request a review from any vendor that still flags it.
+The frontend is plain static files, so there is no build step.
 
-## Converter server
+- **Locally:** run `python3 -m http.server 8000` in the project folder and open `http://localhost:8000`. Camera-free WebRTC works on `localhost`; other devices need HTTPS.
+- **Hosting:** upload the folder to Cloudflare Pages, GitHub Pages or any static host. Use HTTPS, since WebRTC needs a secure context.
+- **Converter (optional):** deploy `converter/` with the included `render.yaml`, or run `docker build -t peerdropp-converter ./converter`. Then set `CONVERTER_URL` in `send.html`. Everything else works without it.
+- **Reliable connections:** create a free TURN app at [metered.ca](https://www.metered.ca) and paste its servers into `MY_ICE_SERVERS` in `send.html` and `recieve.html`. The free public relay used by default is shared and can be unreliable.
 
-The converter is only needed for Office-to-PDF and PDF-to-DOCX conversions. The rest of the app works without it. IN future it might be updated to add more conversion types .
+## Libraries (loaded from CDNs)
 
-
-## Hosting the frontend
-
-The HTML files are static. Serve the repository root from any static host, such as GitHub Pages, Netlify, or Cloudflare Pages. Keep `index.html`, `send.html`, `recieve.html`, `style.css`, and the images together in the same folder.
-
-## Libraries used (loaded from CDNs)
-
-- PeerJS 1.5.4 (WebRTC connections)
-- pdf.js 3.11.174 (reading PDFs)
-- jsPDF 2.5.1 (creating PDFs from images and text)
-- docx 8.5.0 (creating Word files)
-- pptxgenjs 3.12.0 (creating PowerPoint files)
-- mammoth 1.8.0 (reading Word files)
-- JSZip 3.10.1 (reading .docx internals)
-- html2pdf.js 0.10.1 (Word to PDF in the browser)
+PeerJS 1.5.4, qrcodejs 1.0.0, pdf.js 3.11.174, jsPDF 2.5.1, docx 8.5.0, pptxgenjs 3.12.0, mammoth 1.8.0, JSZip 3.10.1, html2pdf.js 0.10.1
 
 ## Known limitations
 
-- Both sender and receiver must keep their tab open during the transfer.
-- In-browser conversions keep only the text. Layout, fonts and images are lost, except for image-to-PDF and Word-to-PDF, which render the page.
-- Scanned PDFs have no text to extract in the browser. Use the server conversion for those.
-- Without a working TURN server, transfers between some networks will fail.
+- Both tabs must stay open during the transfer.
+- Browser-side conversions keep only text. Layout, fonts and images are kept only for image-to-PDF and Word-to-PDF, or when the converter server is used.
+- Scanned PDFs have no text in the browser. Use the server conversion for those.
+- Without a working TURN relay, transfers between some networks (for example phone data to Wi-Fi) can fail.
+- The wrong-code lock runs in the browser. A hard per-IP limit needs your own signalling server.
 
-© Jainam Jain. All rights reserved.
+---
